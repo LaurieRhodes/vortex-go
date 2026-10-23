@@ -15,6 +15,14 @@ import (
 // column-major per chunk).
 const prefetchMergeGap = 128 * 1024
 
+// prefetchMaxBytes caps a scan's up-front prefetch. Prefetch reads every
+// needed segment before the first chunk is returned, so beyond this the
+// scan would hold the whole projected file in memory (a take 1 read all
+// of it, and a streaming consumer could never stay smaller than the
+// file). Segments that large are big enough that reading each when its
+// chunk is reached costs no more syscalls worth avoiding.
+const prefetchMaxBytes = 16 << 20
+
 // segRange is one byte range a scan will need to read: one (column,
 // chunk) segment, identified before any reads happen by walking the
 // scan's column layouts and consulting zone-pruning results.
@@ -63,6 +71,13 @@ func (p *segmentPrefetch) slice(offset, length int64) ([]byte, bool) {
 func buildSegmentPrefetch(r io.ReaderAt, needed []segRange) (*segmentPrefetch, error) {
 	if len(needed) == 0 {
 		return nil, nil
+	}
+	var total int64
+	for _, s := range needed {
+		total += s.length
+	}
+	if total > prefetchMaxBytes {
+		return nil, nil // per-segment reads, chunk by chunk
 	}
 	sort.Slice(needed, func(i, j int) bool { return needed[i].offset < needed[j].offset })
 
