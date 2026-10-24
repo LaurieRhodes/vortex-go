@@ -60,6 +60,7 @@ func DecodeArray(node *vortex.ArrayNode, allBuffers [][]byte, dtype *vortex.DTyp
 // before dispatch.
 var extensionAware = map[string]bool{
 	"vortex.datetimeparts": true,
+	"vortex.ext":           true,
 }
 
 // decodeWithContext is the internal recursive decoder.

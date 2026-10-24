@@ -213,6 +213,12 @@ Files written by vortex-go are readable by every consumer in the Vortex ecosyste
 
 Verified with 91 Go tests, Rust cross-compatibility tests, and 48 Python/DuckDB checks.
 
+Two conditions apply to files meant for other readers. Set
+`writer.Options.ReferenceLayout`, which lays out strings longer than 12
+bytes and extension-typed columns as the Rust reference does (the
+default layout is readable by vortex-go only). For DuckDB's vortex
+extension (1.4.x), also turn off `EnablePcodec`.
+
 ## Project Structure
 
 ```

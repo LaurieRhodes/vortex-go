@@ -11,9 +11,14 @@ import (
 // VarBinViewDecoder decodes vortex.varbinview arrays.
 // This is the canonical encoding for Utf8 and Binary types.
 //
-// Buffer layout:
+// Buffer layout, in memory:
 //   - Buffer 0: views — one 16-byte view descriptor per string
 //   - Buffers 1..N: data buffers containing string bytes for long strings
+//
+// On disk the Rust reference writes the data buffers first and the views
+// last; vortex-go's writer historically wrote views first, and still does
+// unless Options.ReferenceLayout is set. Decode accepts both and returns
+// the in-memory order.
 //
 // View descriptor (16 bytes):
 //   - length: uint32 (byte length of the string)
@@ -26,12 +31,63 @@ func (d *VarBinViewDecoder) Decode(node *vortex.ArrayNode, buffers [][]byte, dty
 		return nil, fmt.Errorf("varbinview: expected at least 1 buffer (views), got %d", len(buffers))
 	}
 
+	if viewsLast(buffers, int(rowCount)) {
+		b := make([][]byte, 0, len(buffers))
+		b = append(b, buffers[len(buffers)-1])
+		buffers = append(b, buffers[:len(buffers)-1]...)
+	}
 	return &vortex.Array{
 		DType:   dtype,
 		Length:  int(rowCount),
 		Buffers: buffers,
 		Stats:   node.Stats,
 	}, nil
+}
+
+// viewsLast reports whether a VarBinView's buffers are in the reference
+// order (data buffers, then views). A views buffer is exactly 16 bytes
+// per row; when both the first and the last buffer have that length the
+// views are validated against the data buffers to decide.
+func viewsLast(buffers [][]byte, n int) bool {
+	if len(buffers) < 2 {
+		return false
+	}
+	first, last := len(buffers[0]) == 16*n, len(buffers[len(buffers)-1]) == 16*n
+	switch {
+	case first && !last:
+		return false
+	case last && !first:
+		return true
+	case !first && !last:
+		return false
+	}
+	return !validViews(buffers[0], buffers[1:], n) && validViews(buffers[len(buffers)-1], buffers[:len(buffers)-1], n)
+}
+
+// validViews checks that views is a well-formed views buffer over data:
+// inline views are zero-padded, and out-of-line views point inside a
+// data buffer whose bytes start with the view's prefix.
+func validViews(views []byte, data [][]byte, n int) bool {
+	for i := 0; i < n; i++ {
+		v := views[i*16 : i*16+16]
+		l := binary.LittleEndian.Uint32(v)
+		if l <= 12 {
+			for _, c := range v[4+l:] {
+				if c != 0 {
+					return false
+				}
+			}
+			continue
+		}
+		bi, off := binary.LittleEndian.Uint32(v[8:]), binary.LittleEndian.Uint32(v[12:])
+		if int(bi) >= len(data) || uint64(off)+uint64(l) > uint64(len(data[bi])) {
+			return false
+		}
+		if string(data[bi][off:off+4]) != string(v[4:8]) {
+			return false
+		}
+	}
+	return true
 }
 
 // StringValues extracts string values from a VarBinView or Dict string array.

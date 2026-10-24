@@ -59,6 +59,14 @@ type Options struct {
 	// EnableZoneMaps enables per-zone min/max statistics (vortex.stats layout).
 	// Each chunk becomes one zone, enabling chunk-level pruning during scans.
 	EnableZoneMaps bool
+
+	// ReferenceLayout writes arrays as the Rust reference lays them out,
+	// so other Vortex readers (Rust, Python, DuckDB) can open the file:
+	// VarBinView data buffers before the views buffer, and extension
+	// columns wrapped in a vortex.ext array around their storage. Off by
+	// default because vortex-go releases before this option cannot read
+	// either form; vortex-go reads both.
+	ReferenceLayout bool
 }
 
 // DefaultOptions returns the default writer options with compression enabled.
@@ -248,7 +256,14 @@ func (w *Writer) WriteChunk(columns map[string]*vortex.Array) error {
 			continue
 		}
 
-		segData, alignExp, err := w.serializeArray(arr, colDType)
+		var segData []byte
+		var alignExp uint8
+		var err error
+		if w.opts.ReferenceLayout && isExtension {
+			segData, alignExp, err = w.serializeExtension(arr, colDType)
+		} else {
+			segData, alignExp, err = w.serializeArray(arr, colDType)
+		}
 		if err != nil {
 			return fmt.Errorf("writer: serializing column %q: %w", name, err)
 		}
@@ -501,6 +516,10 @@ func (w *Writer) serializeArray(arr *vortex.Array, dtype *vortex.DType) ([]byte,
 //
 // Segment format: [buffer data...] [Array FlatBuffer] [fb_length: u32 LE]
 func (w *Writer) serializeNode(node *arrayNodeInfo, buffers [][]byte) ([]byte, uint8, error) {
+	if w.opts.ReferenceLayout {
+		buffers = append([][]byte(nil), buffers...)
+		w.referenceOrder(node, buffers, 0)
+	}
 	// Assemble the segment: [padded buffer data] [FB padding] [Array FlatBuffer] [fb_length: u32 LE]
 	// Each buffer is padded to its required alignment for zero-copy reads.
 	// VarBinView views require 16-byte alignment; everything else uses 8-byte.
@@ -819,6 +838,42 @@ func buildArrayNodeFB(b *flatbuffers.Builder, node *arrayNodeInfo, bufIdx *int) 
 		vortexfb.ArrayNodeAddBuffers(b, bufsVec)
 	}
 	return vortexfb.ArrayNodeEnd(b)
+}
+
+// serializeExtension writes an extension column's storage array wrapped
+// in a vortex.ext node (ReferenceLayout).
+func (w *Writer) serializeExtension(arr *vortex.Array, storage *vortex.DType) ([]byte, uint8, error) {
+	node, buffers, err := w.canonicalizeArray(arr, storage)
+	if err != nil {
+		return nil, 0, err
+	}
+	ext := &arrayNodeInfo{encodingIdx: w.registerArraySpec("vortex.ext"), children: []*arrayNodeInfo{node}}
+	return w.serializeNode(ext, buffers)
+}
+
+// referenceOrder moves each VarBinView node's views buffer after its data
+// buffers, in node (depth-first) buffer order starting at index k, and
+// returns the index after the node's buffers.
+func (w *Writer) referenceOrder(node *arrayNodeInfo, buffers [][]byte, k int) int {
+	n := len(node.bufferLengths)
+	if n > 1 && int(node.encodingIdx) < len(w.arrayIDs) && w.arrayIDs[node.encodingIdx] == "vortex.varbinview" {
+		own := buffers[k : k+n]
+		views := own[0]
+		copy(own, own[1:])
+		own[n-1] = views
+		lengths := append(append([]uint32{}, node.bufferLengths[1:]...), node.bufferLengths[0])
+		aligns := make([]uint8, n)
+		for i := range aligns {
+			aligns[i] = 3
+		}
+		aligns[n-1] = 4 // views: 16-byte alignment
+		node.bufferLengths, node.bufferAligns = lengths, aligns
+	}
+	k += n
+	for _, c := range node.children {
+		k = w.referenceOrder(c, buffers, k)
+	}
+	return k
 }
 
 func countBuffers(node *arrayNodeInfo) int {

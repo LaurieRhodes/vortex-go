@@ -4,6 +4,22 @@ All notable changes to vortex-go are documented here.
 
 ## [Unreleased]
 
+### Interoperability fixes
+- The VarBinView decoder accepts the Rust reference's buffer order (data
+  buffers, then views) as well as vortex-go's historical order (views
+  first). Rust- and Python-written files with strings longer than 12
+  bytes in a plain VarBinView array previously misread.
+- New `vortex.ext` decoder for extension arrays wrapped around their
+  storage, as the Rust reference writes them.
+- `writer.Options.ReferenceLayout` writes both in the reference layout
+  (VarBinView views last, extension columns wrapped in `vortex.ext`).
+  Without it, Python's vortex package and DuckDB reject files with long
+  strings ("Expected views buffer length ...") or extension columns
+  ("Cannot convert DType ... into PType"). It is off by default because
+  earlier vortex-go versions cannot read files written with it.
+- DuckDB's vortex extension (1.4.x) cannot read the current pcodec
+  format; disable `EnablePcodec` for files meant for DuckDB.
+
 ### Core Library
 - Native Go reader for the Vortex columnar file format
 - 25 encoding decoders: Primitive, Bool, VarBinView, Dict, Chunked, Constant,
