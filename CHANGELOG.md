@@ -4,6 +4,8 @@ All notable changes to vortex-go are documented here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Interoperability fixes
 - The VarBinView decoder accepts the Rust reference's buffer order (data
   buffers, then views) as well as vortex-go's historical order (views
@@ -19,6 +21,24 @@ All notable changes to vortex-go are documented here.
   earlier vortex-go versions cannot read files written with it.
 - DuckDB's vortex extension (1.4.x) cannot read the current pcodec
   format; disable `EnablePcodec` for files meant for DuckDB.
+
+### Writer and encodings
+- Nullable primitive and bool arrays are written with validity.
+- A database-wide shared dictionary for string columns.
+- Extension DType write support, with storage resolution at decode
+  dispatch.
+- Dictionary structure exposed to callers, with decoded dictionary values
+  cached per scan; `encoding.StringValuesArena` allocates once per array
+  for flat strings.
+- Zero-copy typed views over canonical primitive buffers.
+
+### Performance
+- Table-driven FastLanes unpack, 3.4x faster.
+- pcodec pre-allocates chunk output and pools page scratch buffers.
+- Coalesced segment prefetch in `Scan()`, with the up-front prefetch
+  capped at 16 MB.
+
+## [0.1.0] - 2026-02-27
 
 ### Core Library
 - Native Go reader for the Vortex columnar file format
