@@ -6,6 +6,12 @@ All notable changes to vortex-go are documented here.
 
 ## [0.2.0] - 2026-12-13
 
+### Fixes
+- Scanning without the `encoding` package imported returned a nil
+  pointer panic in `decodeSimpleColumnChunk` (issue #1). `File.Scan` and
+  every decode path now return `vortex.ErrNoDecoders`, which names the
+  missing `import _ "github.com/LaurieRhodes/vortex-go/encoding"`.
+
 ### Interoperability fixes
 - The VarBinView decoder accepts the Rust reference's buffer order (data
   buffers, then views) as well as vortex-go's historical order (views

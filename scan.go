@@ -1,6 +1,7 @@
 package vortex
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -80,6 +81,9 @@ type scanColumn struct {
 //	}
 //	if err := iter.Err(); err != nil { ... }
 func (f *File) Scan(opts ScanOptions) (*ScanIterator, error) {
+	if decodeArrayFn == nil {
+		return nil, ErrNoDecoders
+	}
 	if f.dtype == nil || f.dtype.Kind != DTypeStruct {
 		return nil, fmt.Errorf("vortex: file schema is not a struct")
 	}
@@ -681,15 +685,31 @@ func detectCodesPType(node *ArrayNode, buffers [][]byte, rowCount, dictSize uint
 	return &DType{Kind: DTypePrimitive, PType: ptype}
 }
 
-// decodeArrayInternal is the internal decode function. It delegates to the encoding
-// package's DecodeArray via a package-level function variable to avoid import cycles.
-// This is set by the encoding package's init.
-var decodeArrayInternal func(node *ArrayNode, allBuffers [][]byte, dtype *DType, rowCount uint64) (*Array, error)
+// decodeArrayFn is the encoding package's DecodeArray, held in a
+// package-level variable to avoid an import cycle. The encoding package
+// sets it in its init, so it stays nil unless that package is imported.
+var decodeArrayFn func(node *ArrayNode, allBuffers [][]byte, dtype *DType, rowCount uint64) (*Array, error)
+
+// ErrNoDecoders is returned when data is decoded without the encoding
+// package's decoders registered. Import the package for its side effect:
+//
+//	import _ "github.com/LaurieRhodes/vortex-go/encoding"
+var ErrNoDecoders = errors.New(`vortex: no decoders registered; add import _ "github.com/LaurieRhodes/vortex-go/encoding"`)
+
+// decodeArrayInternal decodes an array with the registered decoders.
+// Without them it returns ErrNoDecoders instead of calling a nil function
+// (issue #1: a nil pointer panic in decodeSimpleColumnChunk).
+func decodeArrayInternal(node *ArrayNode, allBuffers [][]byte, dtype *DType, rowCount uint64) (*Array, error) {
+	if decodeArrayFn == nil {
+		return nil, ErrNoDecoders
+	}
+	return decodeArrayFn(node, allBuffers, dtype, rowCount)
+}
 
 // RegisterDecoder registers the encoding package's DecodeArray function.
 // Called from the encoding package to break the import cycle.
 func RegisterDecoder(fn func(node *ArrayNode, allBuffers [][]byte, dtype *DType, rowCount uint64) (*Array, error)) {
-	decodeArrayInternal = fn
+	decodeArrayFn = fn
 }
 
 // truncateArray returns a copy of the array with at most n rows.

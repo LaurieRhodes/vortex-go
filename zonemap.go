@@ -226,9 +226,6 @@ func (f *File) readAndDecodeLayout(layout *Layout, dtype *DType) (*Array, error)
 		if err != nil {
 			return nil, err
 		}
-		if decodeArrayInternal == nil {
-			return nil, fmt.Errorf("decoder not registered; import _ \"github.com/LaurieRhodes/vortex-go/encoding\"")
-		}
 		return decodeArrayInternal(node, buffers, dtype, layout.RowCount)
 	}
 
