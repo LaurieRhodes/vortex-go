@@ -287,10 +287,14 @@ make release-build
 | `github.com/klauspost/compress/zstd` | Zstd decompression                             |
 | `github.com/parquet-go/parquet-go`   | Parquet reading (vtxconvert + benchmarks only) |
 
+## Other Go implementations
+
+- [fclairamb/vortex-go](https://github.com/fclairamb/vortex-go) — pure Go reader and writer (MIT) with a struct-based generic API and allocation-free scanning, checked nightly against files from every published Vortex release.
+
 ## Related Projects
 
 - [Vortex](https://github.com/spiraldb/vortex) — Rust reference implementation (Spiral/Linux Foundation)
-- [open-kusto](https://github.com/LaurieRhodes/open-kusto) — KQL query engine using vortex-go as storage backend
+- [gokql](https://github.com/LaurieRhodes/gokql) — local KQL query engine using vortex-go as its storage backend
 
 ## Licence
 
